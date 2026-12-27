@@ -69,7 +69,7 @@ before(async () => {
   }
 });
 
-beforeEach((t) => {
+beforeEach(async (t) => {
   const original = process.env;
   process.env = {
     COMMONS_ACCOUNT_KEY: randomBytes(32).toString("base64url"),
@@ -84,6 +84,8 @@ beforeEach((t) => {
       contract: "0xb35848ea81b1070849641d382b6052b486c7ad3c", tokenId: "7" },
   };
   queries = [];
+  const session = await call(authenticatedRoute, endpoint("session"));
+  ballot.binding = JSON.parse(session.text).user.binding;
 });
 
 async function call(handler, url, { method = "GET", headers = {}, body, chunks = [] } = {}) {
@@ -208,4 +210,18 @@ test("only the current authenticated principal can supply membership and voting 
   const voted = await write("vote", ballot);
   assert.equal(voted.status, 200);
   assert.deepEqual(JSON.parse(voted.text), { id: ref.id, choice: 1, version: 1 });
+});
+
+test("a voter must review the same Core address and SBT that will be recorded", async () => {
+  assert.match(ballot.binding, /^[a-zA-Z0-9_-]{43}$/);
+  const initial = principal.voter;
+  for (const change of [{ address: "0x" + "bb".repeat(20) }, { tokenId: "28" },
+    { chainId: 1 }, { contract: "0x" + "cc".repeat(20) }]) {
+    principal.voter = { ...initial, ...change };
+    assert.equal((await write("vote", ballot)).status, 409);
+  }
+  principal.voter = initial;
+  assert.equal((await write("vote", { ...ballot, binding: undefined })).status, 409);
+  assert.equal((await write("vote", { ...ballot, binding: "wrong" })).status, 409);
+  assert.equal(queries.length, 0);
 });

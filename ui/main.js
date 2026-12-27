@@ -99,6 +99,34 @@ function feed(data, limit) {
  }
  ${limit === 4 ? more("radar", "All topics") : ""}</div>`;
 }
+const github = "https://github.com/CitrateNetwork/citrate-commons/discussions";
+async function loadDiscussions(proposal = "") {
+  const slot = $("github");
+  let data;
+  try {
+    data = await api("discussions");
+  } catch {
+    data = { state: "unavailable", items: [] };
+  }
+  if (!slot.isConnected) return;
+  const topics = data.items.filter(
+    (t) =>
+      !proposal ||
+      t.title
+        .toUpperCase()
+        .split(/[^A-Z0-9-]+/)
+        .includes(proposal.toUpperCase()),
+  );
+  const fallback =
+    data.state !== "live"
+      ? "The GitHub feed is unavailable. Open the repository to read the latest threads."
+      : proposal
+        ? "No recent public thread names this proposal."
+        : "There are no public GitHub threads yet.";
+  slot.innerHTML = `<div class="row"><strong>GitHub Discussions</strong>${external(github, "Open forum")}</div>
+    ${topics.map((t) => `<a class="topic" href="${esc(t.url)}" rel="noopener noreferrer" target="_blank"><div class="small">Updated ${date(t.updated)}</div>${esc(t.title)}<i>↗</i></a>`).join("") || `<p>${fallback}</p>`}
+    <p class="small">Include ${proposal ? esc(proposal) : "a proposal ID"} in a GitHub thread title to link it here. GitHub reactions are separate from Commons votes.</p>`;
+}
 async function loadFeed(showAll) {
   const slot = $("feed");
   let data;
@@ -188,7 +216,9 @@ function detail(p, tab, offset, vote) {
  <aside><div class="card panel"><h3>Submission</h3><p>By ${esc(p.author)}<br>${esc(p.origin)} · ${date(p.created)}</p>
  <strong>Revision</strong><p class="digest">${esc(p.revision)}</p>${more(base + "/vote", "Vote on this revision")}<p>${p.up} support · ${p.down} oppose</p>
  ${(p.references || []).map((r) => `<p>${external(r.url, r.label)}</p>`).join("")}
- ${external("/api/commons?op=detail&id=" + base, "View JSON")}</div></aside></div>`;
+ ${external("/api/commons?op=detail&id=" + base, "View JSON")}</div>
+ ${view === "discussion" ? '<div class="card feed participation" id="github">Reading GitHub Discussions…</div>' : ""}</aside></div>`;
+  if (view === "discussion") loadDiscussions(p.id);
   if (view === "comms") mountComms($("piece"), { user, proposal: p });
   if ($("comment")) {
     const form = $("comment");
@@ -235,6 +265,7 @@ function detail(p, tab, offset, vote) {
             revision: p.revision,
             choice,
             version: vote.version,
+            binding: user.binding,
             confirm: true,
           });
           await show();
@@ -331,7 +362,9 @@ async function show() {
       const headings = { proposals: "Proposals", discussions: "Discussions", comms: "Citrate Comms" };
       main.innerHTML = `<section class="narrow"><div class="heading"><h1>${headings[key]}</h1>${action("#new", "＋ New proposal")}</div>
    ${key === "comms" ? "<p>Choose a proposal to share in an authorized group. Comms messages stay in Comms.</p>" : key === "discussions" ? '<p>Ask a question or raise an objection on a proposal. For changes to Commons itself, use <a class="more" href="https://github.com/CitrateNetwork/citrate-commons/discussions">GitHub Discussions ↗</a>.</p>' : ""}
-   <input type="search" aria-label="Filter proposals" id="find" placeholder="Filter this page by title, track or number"><div class="stack" id="rows">${rows(key)}</div>${pager(key, offset, items.length === 50)}</section>`;
+   <input type="search" aria-label="Filter proposals" id="find" placeholder="Filter this page by title, track or number"><div class="stack" id="rows">${rows(key)}</div>${pager(key, offset, items.length === 50)}
+   ${key === "discussions" ? '<div class="card feed participation" id="github">Reading GitHub Discussions…</div>' : ""}</section>`;
+      if (key === "discussions") loadDiscussions();
       $("find").oninput = (e) => ($("rows").innerHTML = rows(key, e.target.value));
     } else {
       main.innerHTML =

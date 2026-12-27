@@ -1,16 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
+import { createHmac } from "node:crypto";
 import { database, list, detail, personal, change } from "../lib/store.mjs";
 import { authenticate, beginAuth, finishAuth, revokeAuth, clearAuth, clearFlow } from "../lib/auth.mjs";
 import { ORIGIN, requireStatus as need, requirePost, requireHeaders } from "../lib/access.mjs";
 import { radar } from "../lib/radar.mjs";
+import { discussions } from "../lib/discussions.mjs";
 import { founding } from "../lib/founding.mjs";
+
+// A precondition on the credential displayed at confirmation. Authority still
+// comes from a fresh issuer and chain check, never from the browser.
+function ballotBinding({ id, voter }, csrf) {
+  if (!voter) return null;
+  const { chainId, contract, address, tokenId } = voter;
+  return createHmac("sha256", csrf)
+    .update(JSON.stringify([id, chainId, contract, address, tokenId]))
+    .digest("base64url");
+}
 const errors = {
   400: "Check the submitted fields.",
   401: "Please sign in again.",
   403: "This action requires current authorization.",
   404: "Not found.",
   405: "Method not allowed.",
-  409: "This revision or ballot changed. Reload before trying again.",
+  409: "The revision, ballot or linked credential changed. Reload before trying again.",
   413: "Submission too large.",
   415: "JSON required.",
   429: "Too many requests. Try again later.",
@@ -50,6 +62,7 @@ export default async function handle(req, res) {
         return send(200, { ...p, references: edition?.references || [] });
       }
       if (op === "radar") return send(200, await radar());
+      if (op === "discussions") return send(200, await discussions());
       need(["login", "callback", "session", "personal"].includes(op), 404);
       need(req.headers.host === "commons.citrate.ai", 403);
       if (op === "login") {
@@ -70,7 +83,10 @@ export default async function handle(req, res) {
         try {
           const { user, csrf } = await authenticate(cookie);
           const { login, member, voter } = user;
-          return send(200, { user: { login, member, voter }, csrf });
+          return send(200, {
+            user: { login, member, voter, binding: ballotBinding(user, csrf) },
+            csrf,
+          });
         } catch (e) {
           if (e.status === 401) return send(200, { user: null });
           throw e;
@@ -116,6 +132,12 @@ export default async function handle(req, res) {
     }
     need(data && Object.getPrototypeOf(data) === Object.prototype, 400);
     need(Buffer.byteLength(JSON.stringify(data)) <= 32768, 413);
+    if (op === "vote") {
+      need(user.member === true && user.voter, 403);
+      const { binding, ...vote } = data;
+      need(binding === ballotBinding(user, csrf), 409);
+      data = vote;
+    }
     const receipt = await change(database(), op, user, data, req.headers["idempotency-key"]);
     return send(200, receipt);
   } catch (e) {
