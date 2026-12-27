@@ -13,6 +13,12 @@ for (const name of [
   "studio.js",
   "studio.css",
   "comms.js",
+  "community.js",
+  "community.css",
+  "forum.js",
+  "forum.css",
+  "profile.js",
+  "profile.css",
 ]) {
   await cp("ui/" + name, "public/" + name);
 }

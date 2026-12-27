@@ -1,0 +1,87 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+.byline {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+a.byline:hover bdi { text-decoration: underline; text-underline-offset: 3px; }
+.actor-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border-radius: 50%;
+  background: #e9eeea;
+  flex-shrink: 0;
+  color: var(--deep);
+}
+a.byline .actor-icon { background: #daf5da; color: var(--green); }
+.post time, .message time, .permalink, .context, #comment small, .your-vote {
+  color: var(--text);
+  font-size: 13px;
+}
+.post .plain { margin: 20px 0 0; font-size: 17px; }
+.conversation h2 span { color: var(--green); font-weight: 500; }
+#composer, .submission > .row { margin-top: 17px; }
+#comment textarea { font-size: 16px; line-height: 1.5; }
+#comment > .row { gap: 6px; }
+#comment > .row > .row { margin: 0 0 0 auto; }
+#comment .post-error:not(:empty) { margin-top: 14px; color: #903419; }
+.message.response { margin-left: clamp(12px, 3vw, 38px); }
+.message.highlighted {
+  scroll-margin: 16px;
+  background: #f4faf0;
+  box-shadow: -3px 0 var(--green);
+  border-radius: 0 10px 10px 0;
+  padding: 16px;
+  border: 0;
+}
+.message .row { gap: 12px; }
+.message button, .permalink, .context, .your-vote button { padding: 7px 0; }
+.context { display: inline-block; margin: 7px 0 -5px; }
+.permalink:hover, .context:hover, .message button:hover { text-decoration: underline; }
+#ballot { border-top: 3px solid #86ce91; }
+#ballot h2 { font-size: 21px; }
+.tally { margin: 19px 0; }
+.balance, .your-vote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.balance { font-size: 14px; font-weight: 600; color: var(--green); font-variant-numeric: tabular-nums; }
+.balance span + span { color: #754180; }
+#ballot progress, .empty-meter {
+  width: 100%;
+  height: 8px;
+  border-radius: 5px;
+  display: block;
+  margin-top: 8px;
+  overflow: hidden;
+  appearance: none;
+  border: none;
+  background-color: #b48fc3;
+}
+#ballot progress::-webkit-progress-bar { background: #b48fc3; }
+#ballot progress::-webkit-progress-value { background: #209665; }
+#ballot progress::-moz-progress-bar { background: #209665; }
+.empty-meter { background: #e6ece7; }
+.choice-row { display: flex; gap: 9px; flex-wrap: wrap; }
+.choice-row button { flex: 1; padding-inline: 8px; }
+.choice-row button:disabled { opacity: 1; }
+.your-vote { margin-top: 8px; min-height: 34px; }
+#ballot .small { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+#ballot + .submission { margin-top: 22px; }
+#modal .digest { padding: 6px 0; color: var(--deep); font-weight: 600; }
+@media (max-width: 420px) {
+  .tabs a { font-size: 13px; }
+  .conversation .row { gap: 8px; }
+  .message time { font-size: 12px; }
+  .message button, .permalink, .context, .your-vote button { padding-block: 11px; }
+}

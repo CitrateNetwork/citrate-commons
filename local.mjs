@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
+import { hybridFetch } from "./lib/transport.mjs";
 
 const loopback = "127.0.0.1";
 const endpoint = "https://citrate-commons.vercel.app/api/commons";
@@ -19,12 +20,22 @@ const assets = {
   "format.js": "text/javascript",
   "studio.js": "text/javascript",
   "comms.js": "text/javascript",
+  "community.js": "text/javascript",
+  "community.css": "text/css",
+  "forum.js": "text/javascript",
+  "forum.css": "text/css",
+  "profile.js": "text/javascript",
+  "profile.css": "text/css",
 };
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const idPattern =
   /^(?:CIT-[0-9]{4,8}|IDEA-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
 const permitted = new Map([
   ["list", ["offset"]],
-  ["detail", ["id", "offset"]],
+  ["detail", ["id", "offset", "focus"]],
+  ["forum", ["category", "q", "offset"]],
+  ["topic", ["id", "offset", "focus"]],
+  ["profile", ["id"]],
   ["radar", []],
   ["discussions", []],
 ]);
@@ -43,6 +54,24 @@ function publicRead(query) {
     const id = query.get("id");
     if (!idPattern.test(id)) return null;
     remote.searchParams.set("id", id);
+  }
+  if (op === "profile" || op === "topic") {
+    const id = query.get("id");
+    if (!uuid.test(id)) return null;
+    remote.searchParams.set("id", id);
+  }
+  if (query.has("focus")) {
+    const focus = query.get("focus");
+    if (!uuid.test(focus)) return null;
+    remote.searchParams.set("focus", focus);
+  }
+  if (op === "forum") {
+    const category = query.get("category");
+    const q = query.get("q");
+    if (category && !["General", "Research", "Development", "Governance", "Support"].includes(category)) return null;
+    if (q && (q.length > 120 || /[\p{Cc}\p{Cs}\u2028\u2029]/u.test(q))) return null;
+    if (category) remote.searchParams.set("category", category);
+    if (q) remote.searchParams.set("q", q);
   }
   if (query.has("offset")) {
     const offset = query.get("offset");
@@ -84,7 +113,7 @@ async function readPublic(fetcher, remote) {
 
 export async function createLocalServer({
   directory = new URL("./public/", import.meta.url),
-  fetcher = fetch,
+  fetcher = hybridFetch,
 } = {}) {
   const files = new Map();
   for (const [name, type] of Object.entries(assets)) {
@@ -127,7 +156,7 @@ export async function createLocalServer({
       res.writeHead(303, { Location: "https://commons.citrate.ai/auth/login" });
       return res.end();
     }
-    if (!req.url.startsWith("/api/commons?") || req.url.length > 256 || req.url.includes("#")) {
+    if (!req.url.startsWith("/api/commons?") || req.url.length > 1536 || req.url.includes("#")) {
       return send(404, { error: "Unknown route." });
     }
     const query = new URLSearchParams(req.url.slice("/api/commons?".length));

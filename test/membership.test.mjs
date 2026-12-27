@@ -125,20 +125,64 @@ test("rejects unminted, expired, lapsed, suspended, misbound and malformed attes
   const at = BigInt(s.head.timestamp);
   for (const [id, status, until] of [
     [0n, 1n, at + 60n], [token, 0n, at + 60n], [token, 2n, at + 60n],
-    [token, 3n, at + 60n], [token, 1n, at], [token, 1n, 2n ** 64n]
+    [token, 3n, at + 60n], [token, 1n, at]
   ]) {
     s.member = "0x" + word(id) + word(status) + word(until);
     assert.deepEqual(await check(), submitOnly);
   }
-  for (const data of ["0x", original + "0", original.slice(0, -1), "0x" + "g".repeat(192)]) {
+  for (const data of ["0x", original + "0", original.slice(0, -1), "0x" + "g".repeat(192),
+    "0x" + word(token) + word(256n) + word(at + 60n),
+    "0x" + word(token) + word(1n) + word(2n ** 64n)]) {
     s.member = data;
-    assert.deepEqual(await check(), submitOnly);
+    assert.deepEqual(await check(), { ...submitOnly, unavailable: true });
   }
   s.member = original;
   s.owner = "0x" + word(987n);
   assert.deepEqual(await check(), submitOnly);
   s.owner = "0x" + word(BigInt(address));
   s.live = "0x" + word(0n);
+  assert.deepEqual(await check(), submitOnly);
+});
+
+test("malformed address or Boolean words make voting unavailable", async t => {
+  const s = service(t);
+  for (const [key, value] of [
+    ["owner", null], ["owner", [s.owner]], ["owner", address], ["owner", "0x" + word(2n ** 160n)],
+    ["owner", "0x" + "g".repeat(64)], ["live", null], ["live", [s.live]], ["live", true],
+    ["live", "0x1"], ["live", "0x" + word(2n)]
+  ]) {
+    const previous = s[key];
+    s[key] = value;
+    assert.deepEqual(await check(), { ...submitOnly, unavailable: true });
+    s[key] = previous;
+  }
+});
+
+test("a missing confirmation cannot establish ineligibility either", async t => {
+  const s = service(t);
+  s.confirmed = null;
+  s.live = "0x" + word(0n);
+  assert.deepEqual(await check(), { ...submitOnly, unavailable: true });
+  s.member = "0x" + word(0n).repeat(3);
+  assert.deepEqual(await check(), { ...submitOnly, unavailable: true });
+});
+
+test("a stale tip during confirmation differs from a credential expiring during confirmation", async t => {
+  const s = service(t);
+  const at = BigInt(s.head.timestamp);
+  let elapsed = 0n;
+  t.mock.method(Date, "now", () => Number(at + elapsed) * 1000);
+  s.envelope = result => {
+    if (result.result === s.confirmed) elapsed = 121n;
+    return result;
+  };
+  assert.deepEqual(await check(), { ...submitOnly, unavailable: true });
+  elapsed = 0n;
+  s.member = "0x" + word(token) + word(1n) + word(at + 1n);
+  s.envelope = result => {
+    if (result.result === s.confirmed) elapsed = 1n;
+    return result;
+  };
   assert.deepEqual(await check(), submitOnly);
 });
 
@@ -149,13 +193,14 @@ test("network, deployment, time, envelope and block replacement failures preserv
     ["runtime", "0x6000"], ["envelope", x => ({ ...x, id: 99999 })],
     ["envelope", x => ({ ...x, error: { code: 400 } })],
     ["envelope", () => { throw new Error("network"); }],
-    ["confirmed", { ...s.head, hash: s.genesis.hash }],
+    ["confirmed", null], ["confirmed", { ...s.head, number: "0x8" }],
+    ["confirmed", { ...s.head, timestamp: "0x100" }], ["confirmed", { ...s.head, hash: s.genesis.hash }],
     ["head", { ...s.head, timestamp: "0x100" }],
     ["head", { ...s.head, timestamp: "0xffffffffffff" }]
   ]) {
     const previous = s[key];
     s[key] = value;
-    assert.deepEqual(await check(), submitOnly);
+    assert.deepEqual(await check(), { ...submitOnly, unavailable: true });
     s[key] = previous;
   }
 });
