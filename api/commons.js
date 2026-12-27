@@ -2,7 +2,9 @@
 import { createHmac } from "node:crypto";
 import { database, list, detail, personal, change } from "../lib/store.mjs";
 import { authenticate, beginAuth, finishAuth, revokeAuth, clearAuth, clearFlow } from "../lib/auth.mjs";
-import { ORIGIN, requireStatus as need, requirePost, requireHeaders } from "../lib/access.mjs";
+import { ORIGIN, requireStatus as need, requirePost, requireHeaders, requireSession } from "../lib/access.mjs";
+import { forum, topic } from "../lib/forum.mjs";
+import { dashboard, profile } from "../lib/profile.mjs";
 import { radar } from "../lib/radar.mjs";
 import { discussions } from "../lib/discussions.mjs";
 import { founding } from "../lib/founding.mjs";
@@ -22,7 +24,7 @@ const errors = {
   403: "This action requires current authorization.",
   404: "Not found.",
   405: "Method not allowed.",
-  409: "The revision, ballot or linked credential changed. Reload before trying again.",
+  409: "This item or your account has changed. Refresh before trying again.",
   413: "Submission too large.",
   415: "JSON required.",
   429: "Too many requests. Try again later.",
@@ -47,23 +49,29 @@ export default async function handle(req, res) {
   try {
     const url = new URL(req.url, ORIGIN);
     const q = url.searchParams;
-    need(q.getAll("op").length <= 1, 400);
+    need(new Set(q.keys()).size === q.size, 400);
     const path = url.pathname;
     // Vercel's rewrite preserves the original pathname or forwards the named operation.
     const op = path === "/auth/login" ? "login" : path === "/auth/callback" ? "callback" : q.get("op");
     need(["GET", "POST"].includes(req.method), 405);
     const id = q.get("id") || "";
     const offset = Number(q.get("offset") || 0);
+    const focus = q.get("focus") || "";
     if (req.method === "GET") {
+      if (op === "forum") return send(200, await forum(database(), {
+        category: q.get("category") || "", q: q.get("q") || "", offset,
+      }));
+      if (op === "topic") return send(200, await topic(database(), id, offset, focus));
+      if (op === "profile") return send(200, await profile(database(), id));
       if (op === "list") return send(200, await list(database(), offset));
       if (op === "detail") {
-        const p = await detail(database(), id, offset);
+        const p = await detail(database(), id, offset, focus);
         const edition = founding.find((f) => f.id === p.id);
         return send(200, { ...p, references: edition?.references || [] });
       }
       if (op === "radar") return send(200, await radar());
       if (op === "discussions") return send(200, await discussions());
-      need(["login", "callback", "session", "personal"].includes(op), 404);
+      need(["login", "callback", "session", "personal", "dashboard"].includes(op), 404);
       need(req.headers.host === "commons.citrate.ai", 403);
       if (op === "login") {
         need(!req.headers.origin || req.headers.origin === ORIGIN, 403);
@@ -84,7 +92,7 @@ export default async function handle(req, res) {
           const { user, csrf } = await authenticate(cookie);
           const { login, member, voter } = user;
           return send(200, {
-            user: { login, member, voter, binding: ballotBinding(user, csrf) },
+            user: { login, member, voter, unavailable: user.unavailable === true, binding: ballotBinding(user, csrf) },
             csrf,
           });
         } catch (e) {
@@ -92,10 +100,12 @@ export default async function handle(req, res) {
           throw e;
         }
       }
-      const { user } = await authenticate(cookie, { checkMembership: false });
+      const { user, csrf } = await authenticate(cookie, { checkMembership: false });
+      requireSession(req.headers, csrf);
+      if (op === "dashboard") return send(200, await dashboard(database(), user));
       return send(200, await personal(database(), id, user.id));
     }
-    need(["submit", "comment", "vote", "logout"].includes(op), 404);
+    need(["submit", "comment", "vote", "logout", "profile", "topic", "reply"].includes(op), 404);
     requireHeaders(req.headers);
     need(Number(req.headers["content-length"] || 0) <= 32768, 413);
     if (typeof req.body === "string") need(Buffer.byteLength(req.body) <= 32768, 413);
@@ -133,6 +143,7 @@ export default async function handle(req, res) {
     need(data && Object.getPrototypeOf(data) === Object.prototype, 400);
     need(Buffer.byteLength(JSON.stringify(data)) <= 32768, 413);
     if (op === "vote") {
+      need(!user.unavailable, 503);
       need(user.member === true && user.voter, 403);
       const { binding, ...vote } = data;
       need(binding === ballotBinding(user, csrf), 409);

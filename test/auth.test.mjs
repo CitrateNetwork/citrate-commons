@@ -35,6 +35,8 @@ async function load(tier) {
   const path = join(dir, tier);
   cpSync(new URL("../lib/vendor/", import.meta.url), join(path, "vendor"), { recursive: true });
   cpSync(new URL("../lib/auth.mjs", import.meta.url), join(path, "auth.mjs"));
+  writeFileSync(join(path, "transport.mjs"),
+    "export * from " + JSON.stringify(new URL("../lib/transport.mjs", import.meta.url).href));
   writeFileSync(
     join(path, "membership.mjs"),
     [

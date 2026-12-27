@@ -1,4 +1,6 @@
 .git
+.agentile
+.github
 .env*
 node_modules
 test

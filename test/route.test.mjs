@@ -21,30 +21,58 @@ const draft = {
   trace: { test: "Compare the published dates." },
   consent: true,
 };
-const writes = ["submit", "comment", "vote", "logout"];
+const topicId = randomUUID();
+const profileId = randomUUID();
+const topic = { title: "Proposal timing", category: "Governance", text: marker, consent: true };
+const reply = { id: topicId, text: marker, consent: true };
+const profile = { name: "Reader", bio: marker, published: false, version: 0 };
+const changes = { submit: draft, comment, vote: ballot, topic, reply, profile };
+const writes = [...Object.keys(changes), "logout"];
 const endpoint = (op) => "/api/commons?op=" + op;
 let authenticatedRoute;
 let principal;
 let queries;
+let lookups;
+let membershipChecks;
 
 // For the authenticated branch only, substitute the verified session and SQL
 // transport. Keep route dispatch, CSRF, access checks, consent validation,
 // serialization and error mapping intact. No database or issuer connections.
 export async function testSession(_cookie, { checkMembership = true } = {}) {
+  membershipChecks.push(checkMembership);
   const user = checkMembership ? principal : { ...principal, member: false, voter: null };
   return { user, csrf };
 }
 export function testDatabase() {
-  function sql(parts) {
+  function sql(parts, ...values) {
     if (!Array.isArray(parts)) return parts;
     const query = parts.join("?");
+    // postgres.js also uses the SQL tag for interpolated fragments.
+    if (!/^\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\b/.test(query)) return query;
     queries.push(query);
+    if (query.includes("FROM owner LEFT JOIN profiles")) {
+      lookups.push(values[0]);
+      return [{ activity: [], replies: [] }];
+    }
+    if (query.includes("SELECT choice,version FROM ballots")) {
+      lookups.push(values[1]);
+      return [{ choice: -1, version: 2 }];
+    }
+    if (query.includes("FROM profiles WHERE id="))
+      return [{ id: profileId, name: "Public name", bio: "", activity: [] }];
+    if (query.includes("INSERT INTO profiles")) return [{ id: profileId, version: 1 }];
+    if (query.includes("FROM forum_topics WHERE id=")) return [{ id: topicId }];
+    if (query.includes("FROM forum_topics t") && query.includes("thread.*"))
+      return [{ id: topicId, title: topic.title, comments: [], more: false }];
+    if (query.includes("FROM forum_topics t"))
+      return [{ id: topicId, title: topic.title, category: topic.category }];
     if (query.includes("count(*)")) return [{ n: 0 }];
     if (query.includes("FROM submissions")) return [{ id: ref.id }];
     return [];
   }
   sql.json = (value) => value;
-  return { begin: (fn) => fn(sql) };
+  sql.begin = (fn) => fn(sql);
+  return sql;
 }
 
 before(async () => {
@@ -84,8 +112,11 @@ beforeEach(async (t) => {
       contract: "0xb35848ea81b1070849641d382b6052b486c7ad3c", tokenId: "7" },
   };
   queries = [];
+  lookups = [];
+  membershipChecks = [];
   const session = await call(authenticatedRoute, endpoint("session"));
   ballot.binding = JSON.parse(session.text).user.binding;
+  membershipChecks.length = 0;
 });
 
 async function call(handler, url, { method = "GET", headers = {}, body, chunks = [] } = {}) {
@@ -121,18 +152,19 @@ const write = (op, body, options = {}) =>
 test("real route refuses anonymous writes, private lookups and unsupported methods", async () => {
   for (const op of writes) {
     const url = endpoint(op);
-    assert.equal((await call(route, url, { method: "POST", body: comment })).status, 401);
-    assert.equal((await call(route, url)).status, 404);
+    assert.equal((await call(route, url, { method: "POST", body: changes[op] })).status, 401, op);
+    if (op !== "topic" && op !== "profile") assert.equal((await call(route, url)).status, 404);
     for (const method of ["PUT", "DELETE", "PATCH", "HEAD"]) {
       assert.equal((await call(route, url, { method })).status, 405);
     }
   }
   assert.equal((await call(route, endpoint("personal"))).status, 401);
+  assert.equal((await call(route, endpoint("dashboard"))).status, 401);
   assert.deepEqual(JSON.parse((await call(route, endpoint("session"))).text), { user: null });
 });
 
 test("auth entry points require the canonical host, fixed issuer and exact callback", async () => {
-  for (const url of ["/auth/login", endpoint("login"), "/auth/callback", endpoint("session"), endpoint("personal")]) {
+  for (const url of ["/auth/login", endpoint("login"), "/auth/callback", endpoint("session"), endpoint("personal"), endpoint("dashboard")]) {
     for (const bad of [undefined, host + ".invalid", "preview.invalid", host + ":443"]) {
       const r = await call(route, url, { headers: { host: bad, "x-forwarded-host": host } });
       assert.equal(r.status, 403);
@@ -163,8 +195,8 @@ test("every authenticated write checks origin, host, CSRF, fetch site and conten
     for (const headers of [
       { origin: undefined }, { origin: "https://evil.invalid" }, { host: host + ".invalid" },
       { "x-commons-csrf": undefined }, { "x-commons-csrf": "z".repeat(43) }, { "sec-fetch-site": "cross-site" },
-    ]) assert.equal((await write(op, comment, { headers })).status, 403);
-    assert.equal((await write(op, comment, { headers: { "content-type": "text/plain" } })).status, 415);
+    ]) assert.equal((await write(op, changes[op], { headers })).status, 403, op);
+    assert.equal((await write(op, changes[op], { headers: { "content-type": "text/plain" } })).status, 415, op);
   }
   assert.equal(queries.length, 0);
 });
@@ -178,13 +210,15 @@ test("no raw request content leaks on malformed, streamed, oversized or disabled
   assert.equal((await write("comment", { text: marker + "é".repeat(17000) })).status, 413);
   assert.equal((await write("comment", comment, { headers: { "content-length": "40000" } })).status, 413);
   process.env.COMMONS_READ_ONLY = "1";
-  assert.equal((await write("comment", comment)).status, 503);
+  for (const [op, payload] of Object.entries(changes))
+    assert.equal((await write(op, payload)).status, 503, op);
   assert.equal(queries.length, 0);
 });
 
 test("real validators require affirmative consent and refuse client identity fields", async () => {
   for (const [op, payload, field] of [
     ["comment", comment, "consent"], ["vote", ballot, "confirm"], ["submit", draft, "consent"],
+    ["topic", topic, "consent"], ["reply", reply, "consent"],
   ]) {
     for (const value of [false, "true", 1, null, undefined]) {
       assert.equal((await write(op, JSON.stringify({ ...payload, [field]: value }))).status, 400);
@@ -224,4 +258,100 @@ test("a voter must review the same Core address and SBT that will be recorded", 
   assert.equal((await write("vote", { ...ballot, binding: undefined })).status, 409);
   assert.equal((await write("vote", { ...ballot, binding: "wrong" })).status, 409);
   assert.equal(queries.length, 0);
+});
+
+test("private reads require the active tab's session and use only its authenticated actor", async () => {
+  const stale = randomBytes(32).toString("base64url");
+  const personal = endpoint("personal") + "&id=" + ref.id;
+  const dashboard = endpoint("dashboard");
+  for (const url of [personal, dashboard]) {
+    for (const token of [undefined, "short", stale]) {
+      const denied = await call(authenticatedRoute, url, { headers: { "x-commons-csrf": token } });
+      assert.equal(denied.status, 403);
+    }
+  }
+  assert.equal(queries.length, 0);
+  process.env.COMMONS_READ_ONLY = "1";
+  principal.member = false;
+  principal.voter = null;
+  const ballotView = await call(authenticatedRoute, personal);
+  assert.equal(ballotView.status, 200);
+  assert.deepEqual(JSON.parse(ballotView.text), { choice: -1, version: 2 });
+  const home = await call(authenticatedRoute, dashboard);
+  assert.equal(home.status, 200);
+  assert.deepEqual(JSON.parse(home.text), {
+    profile: { id: null, name: "", bio: "", published: false, version: 0 },
+    activity: [],
+    replies: [],
+  });
+  assert.deepEqual(lookups, [principal.id, principal.id]);
+  assert.ok(membershipChecks.every((required) => !required));
+});
+
+test("public forum, topic and profile reads are available on preview hosts without authentication", async () => {
+  process.env.COMMONS_READ_ONLY = "1";
+  const headers = { host: "preview.invalid", "x-commons-csrf": undefined };
+  for (const [op, expected] of [
+    ["forum&category=Governance&q=timing&offset=0", {
+      items: [{ id: topicId, title: topic.title, category: topic.category }], more: false,
+    }],
+    ["topic&id=" + topicId, { id: topicId, title: topic.title, comments: [], more: false }],
+    ["profile&id=" + profileId, { id: profileId, name: "Public name", bio: "", activity: [] }],
+  ]) {
+    const response = await call(authenticatedRoute, endpoint(op), { headers });
+    assert.equal(response.status, 200, op);
+    assert.deepEqual(JSON.parse(response.text), expected);
+  }
+  assert.deepEqual(membershipChecks, []);
+});
+
+test("ambiguous and malformed public queries stop before the first SQL statement", async () => {
+  for (const op of [
+    "forum&op=dashboard",
+    "forum&q=first&q=second",
+    "forum&category=Unknown",
+    "forum&q=" + "x".repeat(121),
+    "forum&offset=-1",
+    "topic&id=" + topicId + "&id=" + randomUUID(),
+    "topic&id=" + topicId + "&focus=wrong",
+    "profile&id=" + profileId + "&id=" + randomUUID(),
+  ]) {
+    assert.equal((await call(authenticatedRoute, endpoint(op))).status, 400, op);
+  }
+  assert.equal((await call(authenticatedRoute, endpoint("profile&id=unknown"))).status, 404);
+  assert.equal(queries.length, 0);
+  assert.deepEqual(membershipChecks, []);
+});
+
+test("a membership outage blocks a ballot while account-only writes continue without membership checks", async () => {
+  Object.assign(principal, { unavailable: true, voter: null, member: false });
+  const session = JSON.parse((await call(authenticatedRoute, endpoint("session"))).text);
+  assert.deepEqual(session.user, {
+    login: principal.login, member: false, voter: null, unavailable: true, binding: null,
+  });
+  assert.equal((await write("vote", ballot)).status, 503);
+  assert.equal(queries.length, 0);
+  assert.deepEqual(membershipChecks, [true, true]);
+  membershipChecks.length = 0;
+  for (const [op, payload] of Object.entries({ topic, reply, profile, comment })) {
+    const response = await write(op, payload);
+    assert.equal(response.status, 200, op);
+    const receipt = JSON.parse(response.text);
+    if (op === "profile") assert.deepEqual(receipt, { id: profileId, version: 1 });
+    else if (op === "topic") assert.match(receipt.id, /^[a-f0-9-]{36}$/);
+    else {
+      assert.equal(receipt.id, payload.id);
+      assert.match(receipt.comment, /^[a-f0-9-]{36}$/);
+    }
+  }
+  assert.deepEqual(membershipChecks, [false, false, false, false]);
+});
+
+test("profile changes reject client account fields and require an explicit visibility choice", async () => {
+  for (const fields of [
+    { actor: "another" }, { member: true }, { id: profileId }, { published: undefined }, { published: "true" },
+  ]) {
+    assert.equal((await write("profile", { ...profile, ...fields })).status, 400);
+  }
+  assert.ok(queries.every((q) => !/INSERT|UPDATE|DELETE/.test(q)));
 });

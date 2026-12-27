@@ -5,6 +5,9 @@ import { request } from "node:http";
 import test from "node:test";
 import { createLocalServer } from "../local.mjs";
 
+const id = "c6a18aba-7d9a-4cf0-8196-9753eeecf49f";
+const focus = "da411a27-1e1e-4547-87e4-d24b6997b615";
+
 async function setup(t, responder = () => Response.json([])) {
   const calls = [];
   const server = await createLocalServer({
@@ -71,11 +74,19 @@ test("serve only the known public files, never server code, dotfiles or query pa
     "studio.js",
     "format.js",
     "comms.js",
+    "community.js",
+    "community.css",
+    "forum.js",
+    "forum.css",
+    "profile.js",
+    "profile.css",
   ]) {
     const response = await read("/" + filename);
     assert.equal(response.status, 200, filename);
     assert.ok(response.body.length);
     assert.equal(response.headers["x-content-type-options"], "nosniff");
+    if (filename.endsWith(".js")) assert.match(response.headers["content-type"], /^text\/javascript/);
+    if (filename.endsWith(".css")) assert.match(response.headers["content-type"], /^text\/css/);
     assert.match(response.headers["content-security-policy"], /frame-ancestors 'none'/);
   }
   for (const path of [
@@ -83,6 +94,9 @@ test("serve only the known public files, never server code, dotfiles or query pa
     "/schema.sql",
     "/api/commons.js",
     "/../lib/store.mjs",
+    "/lib/forum.mjs",
+    "/lib/profile.mjs",
+    "/profile.js?user=other",
     "/main.js?extra",
     "//example.org",
     "/%2e%2e/.git/config",
@@ -111,17 +125,32 @@ test("only public parameters reach the fixed upstream with no header forwarding"
   const { read, calls } = await setup(t, () =>
     Response.json({ ok: true }, { headers: { "Set-Cookie": "remote=example", "X-Remote": "bad" } }),
   );
-  const idea = "IDEA-c6a18aba-7d9a-4cf0-8196-9753eeecf49f";
-  for (const [input, expected] of [
+  const idea = "IDEA-" + id;
+  const cases = [
     ["op=list", "op=list"],
     ["offset=50&op=list", "op=list&offset=50"],
     ["offset=0&op=detail&id=CIT-0002", "op=detail&id=CIT-0002&offset=0"],
     ["op=detail&id=" + idea, "op=detail&id=" + idea],
+    [`focus=${focus}&op=detail&id=CIT-0002`, `op=detail&id=CIT-0002&focus=${focus}`],
+    ["op=forum", "op=forum"],
+    ["op=forum&category=&q=&offset=0", "op=forum&offset=0"],
+    [
+      "offset=50&q=chain%20%26%20node&op=forum&category=Research",
+      "op=forum&category=Research&q=chain+%26+node&offset=50",
+    ],
+    ["op=forum&q=" + "a".repeat(120), "op=forum&q=" + "a".repeat(120)],
+    [`op=topic&id=${id}`, `op=topic&id=${id}`],
+    [`offset=0&op=topic&focus=${focus}&id=${id}`, `op=topic&id=${id}&focus=${focus}&offset=0`],
+    [`id=${id}&op=profile`, `op=profile&id=${id}`],
     ["op=radar", "op=radar"],
     ["op=discussions", "op=discussions"],
-  ]) {
+  ];
+  for (const [input, expected] of cases) {
     const result = await read("/api/commons?" + input, {
-      headers: { Cookie: "ignored=test", Authorization: "ignored", Referer: "https://example.org/" },
+      headers: {
+        Cookie: "ignored=test", Authorization: "ignored", Referer: "https://example.org/",
+        "X-Commons-CSRF": "ignored", "Idempotency-Key": "ignored",
+      },
     });
     assert.equal(result.status, 200, input);
     assert.deepEqual(JSON.parse(result.body), { ok: true });
@@ -135,7 +164,7 @@ test("only public parameters reach the fixed upstream with no header forwarding"
     assert.deepEqual(options.headers, { Accept: "application/json" });
     assert.equal(options.body, undefined);
   }
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, cases.length);
 });
 
 test("reject invalid hosts, foreign origins, ambiguous reads and all writes before upstream access", async (t) => {
@@ -149,8 +178,38 @@ test("reject invalid hosts, foreign origins, ambiguous reads and all writes befo
     assert.equal(result.status, 405);
     assert.equal(result.headers.allow, "GET");
   }
+  for (const op of ["topic", "reply", "profile"]) {
+    const result = await read(prefix + "op=" + op, { method: "POST" });
+    assert.equal(result.status, 405);
+    assert.equal(result.headers.allow, "GET");
+  }
   for (const bad of [
     "op=personal",
+    "op=dashboard",
+    "op=dashboard&id=" + id,
+    "op=reply",
+    "op=profile",
+    "op=profile&id=CIT-0001",
+    "op=profile&id=" + id + "&offset=0",
+    "op=profile&id=" + id + "&actor=other",
+    "op=profile&id=" + id + "&id=" + focus,
+    "op=topic",
+    "op=topic&id=invalid",
+    "op=topic&id=" + id + "&focus=invalid",
+    "op=topic&id=" + id + "&focus=" + focus + "&focus=" + id,
+    "op=topic&id=" + id + "&offset=100001",
+    "op=detail&id=CIT-0002&focus=invalid",
+    "op=forum&op=dashboard",
+    "op=forum&category=Unknown",
+    "op=forum&category=Research&category=Support",
+    "op=forum&q=" + "a".repeat(121),
+    "op=forum&q=one%00two",
+    "op=forum&q=one%C2%80two",
+    "op=forum&q=one%E2%80%A8two",
+    "op=forum&q=one&q=two",
+    "op=forum&offset=-1",
+    "op=forum&actor=other",
+    "op=forum&csrf=private",
     "op=callback",
     "op=login",
     "op=logout",

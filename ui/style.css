@@ -430,6 +430,7 @@ summary,
   gap: 7px;
   font-weight: 510;
   font-size: 13px;
+  min-height: 38px;
 }
 .score {
   margin-left: auto;
@@ -784,7 +785,11 @@ dialog::backdrop {
     font-size: 19px;
   }
   .meta {
-    gap: 13px;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+  .meta .score {
+    gap: 4px;
   }
   .meta a {
     font-size: 12px;

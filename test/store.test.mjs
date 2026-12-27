@@ -4,9 +4,13 @@
 // Supply only TEST_DATABASE_URL. These tests never read DATABASE_URL or drop data.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
+import { provision } from "./postgres.mjs";
 import test from "node:test";
 import { founding } from "../lib/founding.mjs";
+import { forumCases } from "./forum-cases.mjs";
+import { profileCases } from "./profile-cases.mjs";
+import { forum, topic } from "../lib/forum.mjs";
+import { dashboard, profile } from "../lib/profile.mjs";
 import { connect, seed, list, detail, change, personal, revisionOf } from "../lib/store.mjs";
 
 const target = process.env.TEST_DATABASE_URL;
@@ -56,30 +60,8 @@ test(
     timeout: 60000,
   },
   async (t) => {
-    // Check both the requested destination and the actual database before DDL.
-    // A local tunnel, the app database or an existing test DB must not be touched.
-    assert.ok(
-      /^postgresql:\/\/(?:[a-z0-9_]+(?::[a-zA-Z0-9_-]+)?@)?127\.0\.0\.1:[1-9][0-9]{3,4}\/commons_test_[a-f0-9]{16}$/u.test(
-        target,
-      ),
-      "Expected a dedicated PostgreSQL test database on IPv4 loopback",
-    );
-    const sql = connect(target);
+    const { sql, url } = await provision(target);
     t.after(() => sql.end({ timeout: 3 }));
-    const [check] = await sql`SELECT current_database() AS name, host(inet_server_addr()) AS ip,
-      current_setting('commons.test_cluster',true) AS isolated, current_schema() AS namespace,
-      EXISTS (SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace) AS occupied`;
-    assert.equal(check.name, new URL(target).pathname.slice(1));
-    assert.equal(check.ip, "127.0.0.1");
-    assert.equal(check.isolated, "isolated");
-    assert.equal(check.namespace, "public");
-    assert.equal(check.occupied, false);
-    const ddl = await sql.reserve();
-    try {
-      await ddl.file(fileURLToPath(new URL("../schema.sql", import.meta.url)));
-    } finally {
-      ddl.release();
-    }
     const [first, second] = founding.map((p) => ({ ...p, revision: revisionOf(p) }));
     const member = identity("author"),
       reader = identity("reader", null, false);
@@ -184,12 +166,15 @@ test(
       assert.equal(comments[0].author, reader.login);
       assert.equal(comments[0].body, "Why?");
       assert.equal(comments[1].parent, a.comment);
+      assert.equal(comments[1].parentAuthor, reader.login);
       assert.equal(comments[1].id, follow.comment);
       assert.ok(!("actor" in comments[0]));
       await rejected(reply(reader, { ...comment(second), parent: a.comment }), 409);
       await rejected(reply(reader, { ...comment(first), parent: randomUUID() }), 409);
       await rejected(reply(reader, { ...comment(first), parent: "bad" }), 400);
       await sql`UPDATE comments SET hidden=true WHERE id=${a.comment}`;
+      assert.equal((await detail(sql, first.id)).comments[0].parentAuthor, null);
+      await rejected(detail(sql, first.id, 0, a.comment), 404);
       await rejected(reply(reader, { ...comment(first), parent: a.comment }), 409);
       assert.deepEqual(
         (await detail(sql, first.id)).comments.map((c) => c.id),
@@ -289,6 +274,12 @@ test(
         assert.equal(a.comments.length, 50);
         assert.equal(b.more, false);
         assert.equal(b.comments.length, 1);
+        const focus = await detail(sql, page.id, 0, b.comments[0].id);
+        assert.equal(focus.offset, 50);
+        assert.equal(focus.total, 51);
+        assert.equal(focus.comments[0].id, b.comments[0].id);
+        await rejected(detail(sql, first.id, 0, b.comments[0].id), 404);
+        await rejected(detail(sql, page.id, 0, "malformed"), 400);
         assert.equal(new Set([...a.comments, ...b.comments].map((c) => c.id)).size, 51);
         assert.equal((await list(sql)).find((p) => p.id === page.id).comments, 51);
         await sql`UPDATE operations SET created=now()-interval '2 hours' WHERE actor=${who.id}`;
@@ -307,5 +298,36 @@ test(
         assert.deepEqual(await submit(author, proposal(), key), a);
       },
     );
+    await forumCases(t, sql);
+    await profileCases(t, sql);
+    await t.test("runtime permissions allow participation but exclude moderation and DDL", async (t) => {
+      const db = connect(url.href);
+      t.after(() => db.end({ timeout: 3 }));
+      const user = identity("runtime", 4081);
+      const save = (kind, data) => change(db, kind, user, data, randomUUID());
+      const p = await save("submit", proposal("Confirm restricted runtime permissions"));
+      const m = await save("comment", comment(p));
+      await save("comment", { ...comment(p), parent: m.comment });
+      await save("vote", ballot(p));
+      await save("vote", ballot(p, -1, 1));
+      assert.deepEqual(await personal(db, p.id, user.id), { choice: -1, version: 2 });
+      const update = { name: "Reader", bio: "Check privacy", published: true, version: 0 };
+      const { id } = await save("profile", update);
+      const post = await save("topic", {
+        title: "Restricted role test", category: "Research", text: "Discussion", consent: true,
+      });
+      const reply = await save("reply", { id: post.id, text: "First", consent: true });
+      await save("reply", { id: post.id, text: "Second", parent: reply.comment, consent: true });
+      assert.equal((await forum(db, { q: "Restricted role test" })).items[0].replies, 2);
+      assert.equal((await topic(db, post.id)).comments[1].profile.id, id);
+      assert.equal((await detail(db, p.id, 0, m.comment)).profile.id, id);
+      assert.equal((await dashboard(db, user)).activity.length, 6);
+      assert.equal((await profile(db, id)).activity.length, 6);
+      await save("profile", { ...update, published: false, version: 1 });
+      await rejected(profile(db, id), 404);
+      await assert.rejects(db`UPDATE forum_topics SET hidden=true WHERE false`, { code: "42501" });
+      await assert.rejects(db`DELETE FROM profiles WHERE false`, { code: "42501" });
+      await assert.rejects(db`CREATE TABLE public.forbidden (id uuid)`, { code: "42501" });
+    });
   },
 );
