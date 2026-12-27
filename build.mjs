@@ -1,0 +1,15 @@
+import { cp, mkdir } from "node:fs/promises";
+await mkdir("public", { recursive: true });
+for (const name of [
+  "index.html",
+  "style.css",
+  "mark.svg",
+  "orbit.svg",
+  "main.js",
+  "format.js",
+  "studio.js",
+  "studio.css",
+  "comms.js",
+]) {
+  await cp("ui/" + name, "public/" + name);
+}

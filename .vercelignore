@@ -1,0 +1,9 @@
+.git
+.env*
+node_modules
+test
+*.md
+*.sql
+lib/vendor/*.ts
+local.mjs
+public

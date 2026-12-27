@@ -1,0 +1,19 @@
+{
+  "name": "citrate-commons",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node build.mjs",
+    "dev": "node local.mjs"
+  },
+  "dependencies": {
+    "postgres": "3.4.9",
+    "saxes": "6.0.0"
+  }
+}
