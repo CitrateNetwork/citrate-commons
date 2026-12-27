@@ -49,6 +49,12 @@ npm run dev
 
 Open [127.0.0.1:4185](http://127.0.0.1:4185/). The server rebuilds at startup, serves only the public assets and retrieves the public feeds and proposals online. It does not forward credentials or accept writes. No account, wallet, database or secret is needed for this preview.
 
+## Motion and performance
+
+The four-icon header folds into the Citrate loader. Its facets peel away, turn in a ring and return. The homepage wireframe evolves continuously through three forms. Select **Pause animations** in the hero or the footer to pause both. Commons remembers the preference in this browser. A reduced-motion preference or a browser reporting data saver keeps the static artwork at startup.
+
+The [entry module](ui/main.js) loads the public list alongside session verification. Personal views still wait for verification. Studio and Comms load on demand. Motion starts after the window load event, a frame and an idle opportunity. The [shared clock](ui/motion.js) limits drawing to 30 frames per second and stops when hidden or offscreen. The [motion tests](test/motion.test.mjs) track compressed asset size, which measures transfer volume separately from rendering time. The [loader checks](test/loader.test.mjs) bound the inside of the rotating ring against the stroked triangle.
+
 Tests run offline. The database suite skips without `TEST_DATABASE_URL`. [CI](.github/workflows/ci.yml) creates a disposable PostgreSQL cluster bound to loopback, marks it with `commons.test_cluster=isolated` and uses an empty, randomly named database. Reproduce that job for integration work. Never point it at an existing service.
 
 ## Architecture and operations

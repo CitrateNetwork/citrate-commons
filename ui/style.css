@@ -67,10 +67,29 @@ button:hover {
   white-space: nowrap;
   gap: 5px;
 }
-#home img {
-  height: auto;
+#emblem {
+  position: relative;
+  width: 44px;
+  flex-shrink: 0;
   margin-right: 6px;
   transform: translateY(-2px);
+}
+#emblem img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+#emblem canvas {
+  width: 111.53846%;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#emblem.moving img,
+.hero.moving:before {
+  visibility: hidden;
 }
 #account {
   margin-left: auto;
@@ -229,12 +248,52 @@ button:disabled {
   padding: 38px 44px 40px;
   overflow: hidden;
 }
-.hero:before {
+.hero:before,
+.hero canvas {
   content: "";
   z-index: -1;
   position: absolute;
-  inset: 0;
-  background: url(orbit.svg) right center/53% auto no-repeat;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 53%;
+  aspect-ratio: 580/280;
+  pointer-events: none;
+}
+.hero:before {
+  background: url(orbit.svg) center/contain no-repeat;
+}
+.motion:not([hidden]) {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: grid;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #efffe8;
+  background: #102f26c9;
+  border: 1px solid #eeffdf66;
+}
+.motion:hover,
+.motion:focus-visible {
+  color: #bdffa1;
+  background: #102f26;
+}
+.motion:before {
+  content: "";
+  width: 4px;
+  height: 11px;
+  border-inline: 2px solid;
+}
+.motion.paused:before {
+  width: 0;
+  height: 0;
+  border: 6px solid transparent;
+  border-left: 9px solid;
+  border-right: 0;
+  margin-left: 2px;
 }
 .kicker {
   font: 600 11px var(--mono);
@@ -634,9 +693,10 @@ dialog::backdrop {
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .hero:before {
-    background-size: 59% auto;
-    background-position: right -80px center;
+  .hero:before,
+  .hero canvas {
+    width: 59%;
+    right: -80px;
   }
   .hero p {
     max-width: 60%;
@@ -655,7 +715,7 @@ dialog::backdrop {
   #home {
     font-size: 19px;
   }
-  #home img {
+  #emblem {
     width: 38px;
     margin-right: 3px;
   }
@@ -674,11 +734,19 @@ dialog::backdrop {
     padding: 26px 21px;
     border-radius: 15px;
   }
-  .hero:before {
-    background-position: right -136px top -35px;
-    background-size: 375px auto;
+  .hero:before,
+  .hero canvas {
+    width: 375px;
+    right: -136px;
+    top: -35px;
+    transform: none;
     opacity: 0.34;
-    mask-image: linear-gradient(90deg, transparent 14%, black 100%);
+    mask-image: linear-gradient(90deg, transparent 30%, black 75%);
+  }
+  .motion:not([hidden]) {
+    top: 12px;
+    bottom: auto;
+    right: 12px;
   }
   .hero h1 {
     font-size: clamp(30px, 7.6vw, 42px);

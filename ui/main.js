@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import { mountStudio } from "./studio.js";
-import { mountComms } from "./comms.js";
 const $ = (id) => document.getElementById(id),
   main = $("main"),
   modal = $("modal");
@@ -25,7 +23,7 @@ const empty = (text) => `<div class="card panel">${esc(text)}</div>`;
 let user = null,
   csrf,
   serial = 0,
-  active,
+  sessionReady,
   items = [],
   timer,
   authIssue = false;
@@ -204,7 +202,7 @@ function ballot(p, vote) {
  <p>Current choice · ${vote.choice === 0 ? "No vote" : vote.choice === 1 ? "Support" : "Oppose"}</p>`
  }`;
 }
-function detail(p, tab, offset, vote) {
+function detail(p, tab, offset, vote, mountComms) {
   const base = p.id;
   const tabs = { proposal: "Proposal", discussion: "Discussion", vote: "Vote", comms: "Comms" };
   const view = Object.hasOwn(tabs, tab) ? tab : "proposal";
@@ -314,15 +312,21 @@ async function show() {
     if (isProposal) {
       wait();
       const start = Number(page) || 0;
-      const [p, mine] = await Promise.all([
+      const [p, mine, comms] = await Promise.all([
         api("detail", { id: key, offset: start }),
-        tab === "vote" && user?.voter ? api("personal", { id: key }) : null,
+        tab === "vote"
+          ? sessionReady.then(() => (n === serial && user?.voter ? api("personal", { id: key }) : null))
+          : null,
+        tab === "comms" ? import("./comms.js") : null,
+        ["discussion", "comms"].includes(tab) ? sessionReady : null,
       ]);
       if (n !== serial) return;
-      active = p;
       document.title = p.title + " · Citrate Commons";
-      detail(p, tab, start, mine);
+      detail(p, tab, start, mine, comms?.mountComms);
     } else if (key === "new") {
+      wait();
+      const [{ mountStudio }] = await Promise.all([import("./studio.js"), sessionReady]);
+      if (n !== serial) return;
       main.replaceChildren();
       mountStudio(main, {
         user,
@@ -334,6 +338,9 @@ async function show() {
         },
       });
     } else if (key === "account") {
+      wait();
+      await sessionReady;
+      if (n !== serial) return;
       main.innerHTML = `<section class="narrow"><h1>Your account</h1><div class="card panel">${
         user
           ? `<h2>${esc(user.login)}</h2><p>Signed in through Citrate Identity. You can discuss and reply to any public proposal.</p>
@@ -357,8 +364,9 @@ async function show() {
       loadFeed(true);
     } else if (["proposals", "comms", "discussions"].includes(key)) {
       wait();
-      items = await api("list", { offset });
+      const pageItems = await api("list", { offset });
       if (n !== serial) return;
+      items = pageItems;
       const headings = { proposals: "Proposals", discussions: "Discussions", comms: "Citrate Comms" };
       main.innerHTML = `<section class="narrow"><div class="heading"><h1>${headings[key]}</h1>${action("#new", "＋ New proposal")}</div>
    ${key === "comms" ? "<p>Choose a proposal to share in an authorized group. Comms messages stay in Comms.</p>" : key === "discussions" ? '<p>Ask a question or raise an objection on a proposal. For changes to Commons itself, use <a class="more" href="https://github.com/CitrateNetwork/citrate-commons/discussions">GitHub Discussions ↗</a>.</p>' : ""}
@@ -386,7 +394,7 @@ async function show() {
     }
   }
 }
-async function boot() {
+async function checkAccount(current) {
   if (!alias) {
     try {
       const session = await api("session");
@@ -400,15 +408,8 @@ async function boot() {
     $("account").textContent = "My account";
     $("account").href = "#account";
   }
-  if (alias) $("account").href = home + "/auth/login";
-  let current = location.hash;
-  if (["#signed-in", "#signin-error", "#logout-warning"].includes(current)) {
-    let target = "";
-    try {
-      target = sessionStorage.getItem("return") || "";
-      sessionStorage.removeItem("return");
-    } catch {}
-    history.replaceState(null, "", "/" + (/^#[a-z0-9/-]*$/i.test(target) ? target : ""));
+  if (authIssue) notify("Account verification is unavailable. Reading remains open.");
+  else if (current)
     notify(
       current === "#signed-in" && user
         ? "Signed in as " + user.login
@@ -416,6 +417,37 @@ async function boot() {
           ? "Signed out locally. Remote revocation could not be confirmed."
           : "Sign-in could not be completed. Please try again.",
     );
+}
+function enhance() {
+  // Static artwork is enough to render the page. Motion starts after load and a paint.
+  if (!window.matchMedia || !window.IntersectionObserver || navigator.connection?.saveData) return;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  function schedule() {
+    if (reduced.matches || document.hidden) return;
+    reduced.removeEventListener("change", schedule);
+    document.removeEventListener("visibilitychange", schedule);
+    const start = () => import("./motion.js").then(({ animate }) => animate(reduced)).catch(() => {});
+    requestAnimationFrame(() => {
+      if (window.requestIdleCallback) window.requestIdleCallback(start, { timeout: 1500 });
+      else setTimeout(start, 80);
+    });
+  }
+  reduced.addEventListener("change", schedule);
+  document.addEventListener("visibilitychange", schedule);
+  schedule();
+}
+function boot() {
+  if (alias) $("account").href = home + "/auth/login";
+  const current = ["#signed-in", "#signin-error", "#logout-warning"].includes(location.hash)
+    ? location.hash
+    : "";
+  if (current) {
+    let target = "";
+    try {
+      target = sessionStorage.getItem("return") || "";
+      sessionStorage.removeItem("return");
+    } catch {}
+    history.replaceState(null, "", "/" + (/^#[a-z0-9/-]*$/i.test(target) ? target : ""));
   }
   document.addEventListener("click", (event) => {
     const a = event.target.closest("a");
@@ -430,9 +462,11 @@ async function boot() {
       } catch {}
     }
   });
-  if (authIssue) notify("Account verification is unavailable. Reading remains open.");
+  sessionReady = checkAccount(current);
   addEventListener("hashchange", show);
-  await show();
+  show();
+  if (document.readyState === "complete") enhance();
+  else addEventListener("load", enhance, { once: true });
   setInterval(() => {
     if (!document.hidden && $("feed")) loadFeed(location.hash === "#radar");
   }, 900000);
