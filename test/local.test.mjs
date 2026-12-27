@@ -40,6 +40,21 @@ async function setup(t, responder = () => Response.json([])) {
   return { read, calls };
 }
 
+test("the header and favicon share a self-contained mark with four Citrate icons", async (t) => {
+  const { read, calls } = await setup(t);
+  const page = (await read("/")).body;
+  assert.match(page, /<link rel="icon" href="\/mark\.svg"/);
+  assert.match(page, /<img src="\/mark\.svg" alt=""/);
+  const { status, headers, body } = await read("/mark.svg");
+  assert.equal(status, 200);
+  assert.match(headers["content-type"], /^image\/svg\+xml/);
+  assert.equal(body.match(/<use\b/g)?.length, 4);
+  assert.equal(body.match(/(?:xlink:)?href="#citrate"/g)?.length, 4);
+  assert.equal(body.match(/rotate\(180\)/g)?.length, 1);
+  assert.doesNotMatch(body, /<(?:image|script|foreignObject)\b/i);
+  assert.equal(calls.length, 0);
+});
+
 test("serve only the known public files, never server code, dotfiles or query paths", async (t) => {
   const { read, calls } = await setup(t);
   for (const filename of [

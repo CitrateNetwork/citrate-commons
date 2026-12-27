@@ -8,9 +8,9 @@ sprint: CIT-S4
 
 # Citrate Commons
 
-[Read the public drafts](https://citrate-commons.vercel.app/) · [Proposal studio](https://citrate-commons.vercel.app/#new) · [GitHub Discussions](https://github.com/CitrateNetwork/citrate-commons/discussions)
+[Read the public drafts](https://commons.citrate.ai/) · [Proposal studio](https://commons.citrate.ai/#new) · [GitHub Discussions](https://github.com/CitrateNetwork/citrate-commons/discussions)
 
-Citrate Commons is the open-source forum for research, proposals and advisory votes on Citrate standards. Start with [CIT-0001, How Citrate decides](https://citrate-commons.vercel.app/#CIT-0001) or [CIT-0002, Belnap Q16 aggregation for contracts](https://citrate-commons.vercel.app/#CIT-0002). Both are public discussion drafts. Neither has been adopted.
+Citrate Commons is the open-source forum for research, proposals and advisory votes on Citrate standards. Start with [CIT-0001, How Citrate decides](https://commons.citrate.ai/#CIT-0001) or [CIT-0002, Belnap Q16 aggregation for contracts](https://commons.citrate.ai/#CIT-0002). Both are public discussion drafts. Neither has been adopted.
 
 ## Taking part
 
@@ -21,7 +21,7 @@ Citrate Commons is the open-source forum for research, proposals and advisory vo
 | Submit a new proposal | An active paid Citrate membership and confirmation of the exact text for publication |
 | Support, oppose, change or clear a vote | Active membership and a [live MemberSBTv2 on the verified Core address](MEMBERSHIP.md) |
 
-The hosted client uses **[commons.citrate.ai](https://commons.citrate.ai)** for sign-in and all personal actions. A deployment alias or local preview only has public reads. The canonical hostname needs working DNS and HTTPS for participation.
+The hosted client uses **[commons.citrate.ai](https://commons.citrate.ai)** for sign-in and all personal actions. A deployment alias or local preview only has public reads.
 
 Choose **New proposal** and describe what should change and how to test it. Identify the work as human, AI-assisted, directed by a human or autonomous with permission. The studio collects the plan, design alternatives, TLA+ specification and configuration, verification results, retrospective and research. Reference public evidence at a fixed revision. Missing evidence is listed for review. An autonomous submission also identifies its principal, scope, grant reference and expiry. A human must check that authority independently.
 
@@ -63,4 +63,6 @@ Tests run offline. The database suite skips without `TEST_DATABASE_URL`. [CI](.g
 
 Use signed-off commits and include tests and evidence for any change in permissions or data handling. See the [organization's contribution guide](https://github.com/CitrateNetwork/.github/blob/main/CONTRIBUTING.md). Send security reports privately to [security@citrate.ai](mailto:security@citrate.ai). Do not post linked ballots, session headers, tokens or callback URLs containing authorization codes.
 
-This application is licensed under [Apache-2.0](LICENSE). The package is marked private to prevent inadvertent npm publication. The [verification code](AUTH.md#verification-and-license) retains its upstream license and attribution.
+The application code is licensed under [Apache-2.0](LICENSE). The package is marked private to prevent inadvertent npm publication. The [verification code](AUTH.md#verification-and-license) retains its upstream license and attribution.
+
+The [Commons mark](ui/mark.svg) arranges four copies of the Citrate icon. Citrate and Citrate OpenWallet are trademarks of Citrate Inc. The software license does not grant rights to the brand artwork. Replace the marks when distributing a fork unless you have written permission from Citrate Inc.
